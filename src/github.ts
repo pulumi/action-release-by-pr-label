@@ -168,36 +168,45 @@ export async function isPrMergeCommitAncestorOfCommit(
 export async function getLatestVerifiedCommit(
   octokit: Octokit,
   owner: string,
-  repo: string
+  repo: string,
+  logger?: Logger
 ): Promise<string | undefined> {
   const { data: repoData } = await octokit.rest.repos.get({ owner, repo })
   const defaultBranch = repoData.default_branch
 
-  const workflows = await octokit.paginate(
-    octokit.rest.actions.listRepoWorkflows,
-    { owner, repo }
-  )
-  // Prefer an exact workflow-name match (e.g. build.yml named "main") before
-  // falling back to filename matching.
-  const workflow =
-    workflows.find(wf => wf.name === defaultBranch) ??
-    workflows.find(
-      wf =>
-        wf.path.endsWith(`/${defaultBranch}.yml`) ||
-        wf.path.endsWith(`/${defaultBranch}.yaml`)
+  try {
+    const workflows = await octokit.paginate(
+      octokit.rest.actions.listRepoWorkflows,
+      { owner, repo }
     )
-  if (!workflow) {
+    // Prefer an exact workflow-name match (e.g. build.yml named "main") before
+    // falling back to filename matching.
+    const workflow =
+      workflows.find(wf => wf.name === defaultBranch) ??
+      workflows.find(
+        wf =>
+          wf.path.endsWith(`/${defaultBranch}.yml`) ||
+          wf.path.endsWith(`/${defaultBranch}.yaml`)
+      )
+    if (!workflow) {
+      return undefined
+    }
+
+    const { data: runs } = await octokit.rest.actions.listWorkflowRuns({
+      owner,
+      repo,
+      workflow_id: workflow.id,
+      status: 'success',
+      per_page: 1
+    })
+    return runs.workflow_runs[0]?.head_sha
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err)
+    logger?.warning(
+      `Failed to look up latest successful workflow run for '${defaultBranch}': ${reason}`
+    )
     return undefined
   }
-
-  const { data: runs } = await octokit.rest.actions.listWorkflowRuns({
-    owner,
-    repo,
-    workflow_id: workflow.id,
-    status: 'success',
-    per_page: 1
-  })
-  return runs.workflow_runs[0]?.head_sha
 }
 
 export async function removeNeedsReleaseLabelsForCommit(

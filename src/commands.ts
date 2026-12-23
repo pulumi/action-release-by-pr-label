@@ -79,7 +79,8 @@ export async function shouldRelease(opts: ShouldReleaseOptions): Promise<void> {
   const latestVerifiedCommit = await getLatestVerifiedCommit(
     opts.octokit,
     owner,
-    repo
+    repo,
+    opts.logger
   )
   if (!latestVerifiedCommit) {
     return

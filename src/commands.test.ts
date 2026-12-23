@@ -279,6 +279,131 @@ describe('shouldRelease', () => {
       }
     ])
   })
+
+  it('does not invoke release-bot when compare returns behind or diverged', async () => {
+    for (const status of ['behind', 'diverged']) {
+      const invoked: InvokeTagReleaseParams[] = []
+      const octokit = makeFakeOctokit({
+        listLabelsOnIssue: () => [],
+        getPull: () => ({
+          data: { merged: true, merge_commit_sha: 'merge111' }
+        }),
+        getRepo: () => ({ data: { default_branch: 'main' } }),
+        listRepoWorkflows: () => [
+          { id: 7, name: 'main', path: '.github/workflows/main.yml' }
+        ],
+        listWorkflowRuns: () => ({
+          data: { workflow_runs: [{ head_sha: 'verified222' }] }
+        }),
+        compareCommitsWithBasehead: async () => ({ data: { status } })
+      })
+
+      await shouldRelease({
+        octokit,
+        repo: 'pulumi/foo',
+        pr: 42,
+        version: 'minor',
+        endpoint: 'https://release-bot.example.com',
+        key: 'fake-key',
+        logger: createLogger(),
+        invokeTagRelease: async params => {
+          invoked.push(params)
+          return 'ok'
+        }
+      })
+
+      assert.equal(invoked.length, 0)
+    }
+  })
+
+  it('does not invoke release-bot when no successful default-branch run exists', async () => {
+    const invoked: InvokeTagReleaseParams[] = []
+    const octokit = makeFakeOctokit({
+      listLabelsOnIssue: () => [],
+      getPull: () => ({ data: { merged: true, merge_commit_sha: 'merge111' } }),
+      getRepo: () => ({ data: { default_branch: 'main' } }),
+      listRepoWorkflows: () => [
+        { id: 7, name: 'main', path: '.github/workflows/main.yml' }
+      ],
+      listWorkflowRuns: () => ({ data: { workflow_runs: [] } })
+    })
+
+    await shouldRelease({
+      octokit,
+      repo: 'pulumi/foo',
+      pr: 42,
+      version: 'minor',
+      endpoint: 'https://release-bot.example.com',
+      key: 'fake-key',
+      logger: createLogger(),
+      invokeTagRelease: async params => {
+        invoked.push(params)
+        return 'ok'
+      }
+    })
+
+    assert.equal(invoked.length, 0)
+  })
+
+  it('does not invoke release-bot when merge_commit_sha is null', async () => {
+    const invoked: InvokeTagReleaseParams[] = []
+    const octokit = makeFakeOctokit({
+      listLabelsOnIssue: () => [],
+      getPull: () => ({ data: { merged: true, merge_commit_sha: null } })
+    })
+
+    await shouldRelease({
+      octokit,
+      repo: 'pulumi/foo',
+      pr: 42,
+      version: 'minor',
+      endpoint: 'https://release-bot.example.com',
+      key: 'fake-key',
+      logger: createLogger(),
+      invokeTagRelease: async params => {
+        invoked.push(params)
+        return 'ok'
+      }
+    })
+
+    assert.equal(invoked.length, 0)
+  })
+
+  it('warns and skips immediate release when workflow-run lookup fails', async () => {
+    const invoked: InvokeTagReleaseParams[] = []
+    const logger = createLogger()
+    const octokit = makeFakeOctokit({
+      listLabelsOnIssue: () => [],
+      getPull: () => ({ data: { merged: true, merge_commit_sha: 'merge111' } }),
+      getRepo: () => ({ data: { default_branch: 'main' } }),
+      listRepoWorkflows: () => {
+        throw Object.assign(new Error('Resource not accessible'), {
+          status: 403
+        })
+      }
+    })
+
+    await shouldRelease({
+      octokit,
+      repo: 'pulumi/foo',
+      pr: 42,
+      version: 'minor',
+      endpoint: 'https://release-bot.example.com',
+      key: 'fake-key',
+      logger,
+      invokeTagRelease: async params => {
+        invoked.push(params)
+        return 'ok'
+      }
+    })
+
+    assert.equal(invoked.length, 0)
+    assert.ok(
+      logger.warnings.some(w =>
+        w.includes('Failed to look up latest successful workflow run')
+      )
+    )
+  })
 })
 
 describe('cleanUpReleaseLabels', () => {
