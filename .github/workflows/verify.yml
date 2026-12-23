@@ -45,7 +45,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Check label was added
         run: |
-          src/pr-need-release-labels.sh --repo="$GITHUB_REPOSITORY" "--pr=$PR" | grep "$VERSION"
+          gh pr view "$PR" --repo="$GITHUB_REPOSITORY" --json labels --jq '.labels[].name' | grep -Fx "needs-release/$VERSION"
       - name: check if this commit needs release
         uses: pulumi/action-release-by-pr-label@main
         with:
